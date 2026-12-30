@@ -98,8 +98,6 @@ export function HeroSection() {
 
   return (
     <section className="relative flex min-h-[100svh] w-full flex-col overflow-hidden bg-transparent">
-      <Navbar />
-
       {/* Main Centered Hero Content */}
       <div className="relative z-20 mx-auto flex w-full max-w-[1440px] flex-1 flex-col items-center justify-between px-6 pt-[calc(70px+9.5vh)] pb-[13.5vh] sm:pt-[calc(74px+11vh)] sm:pb-[14.5vh]">
         <div className="flex flex-col items-center text-center">

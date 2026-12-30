@@ -18,6 +18,7 @@ const CALCULATOR_ITEMS: CalculatorItem[] = [
 ];
 
 export function ListYourItemBanner() {
+  const { isLoggedIn } = useAuth();
   const [selectedId, setSelectedId] = useState<string>("camera");
   const [days, setDays] = useState<number>(6);
 

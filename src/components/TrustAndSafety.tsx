@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 
 interface TrustPoint {
   num: string;
@@ -319,7 +320,7 @@ export function TrustAndSafety() {
               <path d="M5 12h14" />
               <path d="m13 6 6 6-6 6" />
             </svg>
-          </a>
+          </Link>
         </div>
 
         {/* Aligned Columns: Rental Slip (Left) & 4 Equal-Height Rows (Right) */}

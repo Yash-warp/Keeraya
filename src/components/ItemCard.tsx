@@ -59,6 +59,14 @@ export function ItemCard({
     }
   };
 
+  const handleRequestClick = () => {
+    if (!isLoggedIn) {
+      router.push(buildLoginHref(`/items/${item.id}`));
+      return;
+    }
+    setRequested((prev) => !prev);
+  };
+
   return (
     <article className="group relative aspect-[4/5] w-full overflow-hidden rounded-[24px] bg-[#1c1c20] shadow-[0_14px_34px_rgba(0,0,0,0.38)]">
       <Link

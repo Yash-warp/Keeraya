@@ -1,4 +1,5 @@
 import React from "react";
+import Link from "next/link";
 
 interface FooterColumn {
   heading: string;
@@ -9,44 +10,44 @@ const FOOTER_COLUMNS: FooterColumn[] = [
   {
     heading: "Explore",
     links: [
-      { label: "Browse", href: "#near-you" },
-      { label: "Categories", href: "#browse-category-heading" },
-      { label: "How it works", href: "#how-it-works" },
-      { label: "List an item", href: "#list-item-banner-heading" },
+      { label: "Browse", href: "/items" },
+      { label: "Categories", href: "/#browse-category-heading" },
+      { label: "How it works", href: "/#how-it-works" },
+      { label: "List an item", href: "/list" },
     ],
   },
   {
     heading: "Help",
     links: [
-      { label: "Safety rules", href: "#safety" },
-      { label: "Prohibited items", href: "#prohibited-items" },
-      { label: "Report a problem", href: "#report" },
-      { label: "Contact", href: "#contact" },
+      { label: "Safety rules", href: "/safety" },
+      { label: "Prohibited items", href: "/safety#prohibited" },
+      { label: "Report a problem", href: "/safety#report" },
+      { label: "Dashboard", href: "/dashboard" },
     ],
   },
   {
     heading: "Legal",
     links: [
-      { label: "Terms", href: "#terms" },
-      { label: "Privacy", href: "#privacy" },
-      { label: "Deposit and damage policy", href: "#deposit-policy" },
+      { label: "Terms", href: "/safety#terms" },
+      { label: "Privacy", href: "/safety#privacy" },
+      { label: "Deposit and damage policy", href: "/safety#deposit-policy" },
     ],
   },
 ];
 
 export function Footer() {
   return (
-    <footer className="relative z-10 w-full overflow-hidden bg-[#111111] px-8 pt-14 text-white">
+    <footer className="relative z-10 w-full overflow-hidden bg-[#111111] px-5 pt-14 text-white sm:px-8">
       <div className="mx-auto max-w-[1440px]">
         {/* Top Row: Brand on Left, 3 Columns on Right (2 on mobile) */}
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-12">
           <div className="lg:col-span-4">
-            <a
-              href="#"
+            <Link
+              href="/"
               className="inline-block text-[22px] font-semibold tracking-[-0.025em] text-white"
             >
               K<span className="text-[#e81e1e]">ee</span>raya
-            </a>
+            </Link>
             <p className="mt-3 max-w-[260px] text-[14px] font-normal leading-[1.5] text-white/60">
               Borrow what you need. Lend what you don&apos;t.
             </p>
@@ -61,12 +62,12 @@ export function Footer() {
                 <ul className="mt-4 flex flex-col gap-2.5">
                   {col.links.map((link) => (
                     <li key={link.label}>
-                      <a
+                      <Link
                         href={link.href}
                         className="text-[14px] font-normal text-white/70 transition-colors duration-150 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                       >
                         {link.label}
-                      </a>
+                      </Link>
                     </li>
                   ))}
                 </ul>

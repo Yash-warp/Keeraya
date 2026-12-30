@@ -300,7 +300,7 @@ export function TrustAndSafety() {
           </h2>
 
           <a
-            href="#safety-rules"
+            href="/safety"
             className="m-0 inline-flex shrink-0 items-baseline gap-2 p-0 text-[14.5px] font-medium tracking-[-0.01em] text-[#141416] underline decoration-black/20 underline-offset-4 transition-colors duration-150 hover:text-[#e81e1e] hover:decoration-[#e81e1e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111111]"
           >
             <span>Read safety rules</span>

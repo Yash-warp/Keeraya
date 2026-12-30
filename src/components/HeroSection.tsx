@@ -2,6 +2,8 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { mapCategoryChipToFilter } from "@/lib/validation";
 import { Navbar } from "./Navbar";
 
 function SquareN() {
@@ -54,12 +56,14 @@ function SlabRedDotI() {
 
 interface FloatingPillProps {
   label: string;
+  href: string;
   className?: string;
   delay?: string;
 }
 
 function FloatingPill({
   label,
+  href,
   className = "",
   delay = "0s",
 }: FloatingPillProps) {
@@ -67,21 +71,29 @@ function FloatingPill({
     <div
       className={`pointer-events-auto absolute z-10 hidden select-none md:block ${className}`}
     >
-      <div
-        className="floating-pill animate-chip-float inline-flex items-center justify-center whitespace-nowrap rounded-full px-3.5 py-1.5 text-[11px] font-medium tracking-[-0.01em] text-[#686a72]"
+      <Link
+        href={href}
+        className="floating-pill animate-chip-float inline-flex items-center justify-center whitespace-nowrap rounded-full px-3.5 py-1.5 text-[11px] font-medium tracking-[-0.01em] text-[#686a72] transition-colors hover:text-[#141416]"
         style={{ animationDelay: delay }}
       >
         {label}
-      </div>
+      </Link>
     </div>
   );
 }
 
 export function HeroSection() {
+  const router = useRouter();
   const [query, setQuery] = useState("");
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmed = query.trim();
+    if (trimmed) {
+      router.push(`/items?q=${encodeURIComponent(trimmed)}`);
+    } else {
+      router.push("/items");
+    }
   };
 
   return (
@@ -118,7 +130,7 @@ export function HeroSection() {
           </p>
 
           <Link
-            href="/login"
+            href="/login?mode=signup"
             className="dark-pill-btn mt-8 inline-flex cursor-pointer items-center gap-2 rounded-[14px] px-7 py-3.5 text-[15px] font-medium tracking-[-0.01em] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111111]"
           >
             <span>Join Keeraya</span>
@@ -144,9 +156,9 @@ export function HeroSection() {
         {/* Bottom Floating Frosted Search Bar + Red Diamond Action Button */}
         <form
           onSubmit={handleSubmit}
-          className="mt-10 flex items-center justify-center gap-3 sm:mt-12"
+          className="mt-10 flex w-full max-w-[600px] items-center justify-center gap-3 sm:mt-12"
         >
-          <div className="frosted-search-bar flex h-[50px] w-[300px] items-center rounded-full px-5 sm:h-[54px] sm:w-[460px] md:w-[530px]">
+          <div className="frosted-search-bar flex h-[50px] flex-1 items-center rounded-full px-5 sm:h-[54px]">
             <span
               aria-hidden="true"
               className="flex h-7 w-7 shrink-0 items-center justify-center text-[#4b4c52]"
@@ -180,7 +192,7 @@ export function HeroSection() {
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Find what you want..."
               aria-label="Find what you want"
-              className="mx-3.5 flex-1 bg-transparent text-[13.5px] font-normal tracking-[-0.005em] text-[#151517] placeholder:text-[#8c8e95] focus:outline-none sm:text-[14px]"
+              className="mx-3.5 min-w-0 flex-1 bg-transparent text-[13.5px] font-normal tracking-[-0.005em] text-[#151517] placeholder:text-[#8c8e95] focus:outline-none sm:text-[14px]"
             />
 
             <button
@@ -206,13 +218,14 @@ export function HeroSection() {
             </button>
           </div>
 
-          <button
-            type="button"
-            aria-label="Quick capture"
+          <Link
+            href="/list"
+            title="List an item"
+            aria-label="List an item"
             className="frosted-search-bar flex h-[50px] w-[50px] shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 hover:bg-white/95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111111] sm:h-[54px] sm:w-[54px]"
           >
             <span className="h-[13.5px] w-[13.5px] rotate-45 rounded-[2.5px] bg-[#e81e1e] sm:h-[14.5px] sm:w-[14.5px]" />
-          </button>
+          </Link>
         </form>
       </div>
 
@@ -220,26 +233,31 @@ export function HeroSection() {
       <div className="pointer-events-none absolute inset-x-0 top-0 z-10 hidden h-[100svh] md:block">
         <FloatingPill
           label="Camera"
+          href={`/items?category=${encodeURIComponent(mapCategoryChipToFilter("Camera"))}`}
           delay="0s"
           className="left-[23.5%] top-[93.78%] -translate-x-1/2 -translate-y-1/2 -rotate-[8deg]"
         />
         <FloatingPill
           label="Lend Anything"
+          href="/list"
           delay="0.7s"
           className="left-[50%] top-[71.02%] -translate-x-1/2 -translate-y-1/2"
         />
         <FloatingPill
           label="Drill"
+          href={`/items?category=${encodeURIComponent(mapCategoryChipToFilter("Drill"))}`}
           delay="1.4s"
           className="left-[72.75%] top-[70.68%] -translate-x-1/2 -translate-y-1/2 rotate-[3.5deg]"
         />
         <FloatingPill
           label="Cycle"
+          href={`/items?category=${encodeURIComponent(mapCategoryChipToFilter("Cycle"))}`}
           delay="2.1s"
           className="left-[84.47%] top-[45.57%] -translate-x-1/2 -translate-y-1/2 rotate-[5deg]"
         />
         <FloatingPill
           label="Gaming Console"
+          href={`/items?category=${encodeURIComponent(mapCategoryChipToFilter("Gaming Console"))}`}
           delay="2.8s"
           className="left-[93.26%] top-[17.92%] -translate-x-1/2 -translate-y-1/2 -rotate-[4deg]"
         />

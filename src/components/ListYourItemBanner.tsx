@@ -1,18 +1,20 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 
 interface CalculatorItem {
   id: string;
   label: string;
+  category: string;
   rate: number;
 }
 
 const CALCULATOR_ITEMS: CalculatorItem[] = [
-  { id: "camera", label: "Camera", rate: 399 },
-  { id: "drill", label: "Drill", rate: 99 },
-  { id: "cycle", label: "Cycle", rate: 119 },
-  { id: "speaker", label: "Speaker", rate: 149 },
+  { id: "camera", label: "Camera", category: "Cameras", rate: 399 },
+  { id: "drill", label: "Drill", category: "Tools", rate: 99 },
+  { id: "cycle", label: "Cycle", category: "Cycles", rate: 119 },
+  { id: "speaker", label: "Speaker", category: "Speakers", rate: 149 },
 ];
 
 export function ListYourItemBanner() {
@@ -70,7 +72,7 @@ export function ListYourItemBanner() {
   return (
     <section
       aria-labelledby="list-item-banner-heading"
-      className="relative z-10 w-full bg-[#FAFAFA] px-8 py-9 md:py-14"
+      className="relative z-10 w-full bg-[#FAFAFA] px-5 py-9 sm:px-8 md:py-14"
     >
       <div className="mx-auto max-w-[1440px]">
         <div className="grid grid-cols-1 gap-8 rounded-[24px] bg-[#B3261E] p-6 sm:p-10 lg:grid-cols-12 lg:items-center lg:gap-12 lg:p-12">
@@ -87,8 +89,8 @@ export function ListYourItemBanner() {
               List it and earn when someone borrows it.
             </p>
 
-            <button
-              type="button"
+            <Link
+              href={`/list?category=${encodeURIComponent(selectedItem.category)}&rate=${selectedItem.rate}`}
               className="mt-8 inline-flex cursor-pointer items-center gap-2 rounded-full bg-white px-7 py-3.5 text-[14.5px] font-semibold tracking-[-0.01em] text-[#111111] transition-colors duration-150 hover:bg-[#EAEAEA] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
               <span>List your item</span>
@@ -108,7 +110,7 @@ export function ListYourItemBanner() {
                   strokeLinejoin="round"
                 />
               </svg>
-            </button>
+            </Link>
           </div>
 
           {/* Right White Earnings Calculator Card */}

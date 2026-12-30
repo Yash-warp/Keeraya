@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LoginForm } from "@/components/LoginForm";
@@ -82,7 +83,13 @@ export default function LoginPage() {
         </div>
 
         <div className="mx-auto flex w-full max-w-[420px] flex-1 items-center justify-center py-8 lg:py-10">
-          <LoginForm />
+          <Suspense
+            fallback={
+              <div className="h-[460px] w-full animate-pulse rounded-[24px] border border-black/10 bg-white" />
+            }
+          >
+            <LoginForm />
+          </Suspense>
         </div>
       </section>
     </main>

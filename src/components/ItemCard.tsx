@@ -3,18 +3,61 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { NearbyItem } from "@/data/items";
-import { buildLoginHref, useAuth } from "@/lib/auth";
+import type { ItemCardDTO } from "@/lib/types";
 
 interface ItemCardProps {
-  item: NearbyItem;
+  item: ItemCardDTO;
+  initialLiked?: boolean;
+  onToggleSaved?: (itemId: string, saved: boolean) => void;
 }
 
-export function ItemCard({ item }: ItemCardProps) {
+export function ItemCard({
+  item,
+  initialLiked = false,
+  onToggleSaved,
+}: ItemCardProps) {
   const router = useRouter();
-  const { isLoggedIn } = useAuth();
-  const [liked, setLiked] = useState(false);
-  const [requested, setRequested] = useState(false);
+  const [liked, setLiked] = useState(initialLiked);
+  const [saving, setSaving] = useState(false);
+
+  const detailHref = `/items/${encodeURIComponent(item.slug || item.id)}`;
+
+  const handleToggleLike = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (saving) return;
+
+    setSaving(true);
+    const optimistic = !liked;
+    setLiked(optimistic);
+
+    try {
+      const res = await fetch("/api/saved", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ itemId: item.id }),
+      });
+
+      if (res.status === 401) {
+        setLiked(!optimistic);
+        router.push(`/login?next=${encodeURIComponent(window.location.pathname)}`);
+        return;
+      }
+
+      if (!res.ok) {
+        setLiked(!optimistic);
+        return;
+      }
+
+      const data = await res.json();
+      setLiked(Boolean(data.saved));
+      onToggleSaved?.(item.id, Boolean(data.saved));
+    } catch {
+      setLiked(!optimistic);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleRequestClick = () => {
     if (!isLoggedIn) {
@@ -26,17 +69,22 @@ export function ItemCard({ item }: ItemCardProps) {
 
   return (
     <article className="group relative aspect-[4/5] w-full overflow-hidden rounded-[24px] bg-[#1c1c20] shadow-[0_14px_34px_rgba(0,0,0,0.38)]">
-      {/* Full-bleed Photo */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={item.image}
-        alt={item.alt}
-        draggable={false}
-        className="absolute inset-0 h-full w-full select-none object-cover transition-transform duration-500 ease-out group-hover:scale-[1.06]"
-      />
+      <Link
+        href={detailHref}
+        aria-label={`View ${item.name}`}
+        className="absolute inset-0 z-0 block"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={item.image}
+          alt={item.alt}
+          draggable={false}
+          className="h-full w-full select-none object-cover transition-transform duration-500 ease-out group-hover:scale-[1.06]"
+        />
+      </Link>
 
       {/* Top Row: Distance Pill & Heart Button */}
-      <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between p-4">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between p-4">
         <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/45 px-3 py-1 text-[11.5px] font-medium tracking-[-0.005em] text-white backdrop-blur-md">
           <svg
             aria-hidden="true"
@@ -60,8 +108,9 @@ export function ItemCard({ item }: ItemCardProps) {
           type="button"
           aria-label={liked ? `Remove ${item.name} from saved` : `Save ${item.name}`}
           aria-pressed={liked}
-          onClick={() => setLiked((prev) => !prev)}
-          className="relative z-20 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition-colors duration-150 hover:bg-black/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          disabled={saving}
+          onClick={handleToggleLike}
+          className="pointer-events-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md transition-colors duration-150 hover:bg-black/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-60"
         >
           <svg
             aria-hidden="true"
@@ -80,15 +129,12 @@ export function ItemCard({ item }: ItemCardProps) {
       </div>
 
       {/* Bottom Dark Gradient Overlay */}
-      <div className="absolute inset-x-0 bottom-0 z-10 flex flex-col justify-end bg-gradient-to-t from-black/90 via-black/60 to-transparent px-4 pt-20 pb-4">
-        <h3 className="truncate text-[17px] font-semibold leading-tight tracking-[-0.02em] text-white">
-          <Link
-            href={`/items/${item.id}`}
-            className="rounded-sm after:absolute after:inset-0 after:z-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-          >
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col justify-end bg-gradient-to-t from-black/90 via-black/60 to-transparent px-4 pt-20 pb-4">
+        <Link href={detailHref} className="pointer-events-auto">
+          <h3 className="truncate text-[17px] font-semibold leading-tight tracking-[-0.02em] text-white">
             {item.name}
-          </Link>
-        </h3>
+          </h3>
+        </Link>
 
         <div className="mt-1 flex items-center justify-between gap-2 text-[12px] text-white/80">
           <span className="truncate">by {item.ownerFirstName}</span>
@@ -119,17 +165,12 @@ export function ItemCard({ item }: ItemCardProps) {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleRequestClick}
-            className={`relative z-20 shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-[12px] font-semibold tracking-[-0.01em] transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
-              requested
-                ? "bg-[#e81e1e] text-white"
-                : "bg-white text-[#111111] group-hover:bg-[#e81e1e] group-hover:text-white"
-            }`}
+          <Link
+            href={detailHref}
+            className="pointer-events-auto shrink-0 cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-[12px] font-semibold tracking-[-0.01em] text-[#111111] transition-colors duration-200 group-hover:bg-[#e81e1e] group-hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
-            {requested ? "Requested" : "Request"}
-          </button>
+            Request
+          </Link>
         </div>
       </div>
     </article>

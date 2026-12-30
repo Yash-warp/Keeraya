@@ -1,4 +1,4 @@
-import React, { Suspense } from "react";
+import { Suspense } from "react";
 import { AvailableNearYou } from "@/components/AvailableNearYou";
 import { BrowseCategories } from "@/components/BrowseCategories";
 import { Footer } from "@/components/Footer";
@@ -8,32 +8,50 @@ import { HomeEntryGate } from "@/components/HomeEntryGate";
 import { HowItWorks } from "@/components/HowItWorks";
 import { ListYourItemBanner } from "@/components/ListYourItemBanner";
 import { TrustAndSafety } from "@/components/TrustAndSafety";
-import {
-  AUTH_STORAGE_KEY,
-  HOME_VISITED_KEY,
-  INTERNAL_ORIGIN_KEY,
-} from "@/lib/auth-keys";
+import { getCurrentUser, getSavedItemIds } from "@/lib/auth";
+import { fetchCategoryStartingPrices, fetchItems } from "@/lib/data/items";
 
-// Runs synchronously before first paint to avoid flashing "/" when redirecting a returning logged-in user to /browse.
-const HOME_ENTRY_PREPAINT_SCRIPT = `(function(){try{
-var p=new URLSearchParams(window.location.search);
-var li=p.get("loggedin");
-if(li==="1"){localStorage.setItem(${JSON.stringify(AUTH_STORAGE_KEY)},"1");}
-else if(li==="0"){localStorage.removeItem(${JSON.stringify(AUTH_STORAGE_KEY)});sessionStorage.removeItem(${JSON.stringify(HOME_VISITED_KEY)});sessionStorage.removeItem(${JSON.stringify(INTERNAL_ORIGIN_KEY)});}
-var loggedIn=localStorage.getItem(${JSON.stringify(AUTH_STORAGE_KEY)})==="1";
-var hasHome=p.get("home")==="1";
-var hasHash=Boolean(window.location.hash&&window.location.hash.length>1);
-var visited=sessionStorage.getItem(${JSON.stringify(HOME_VISITED_KEY)})==="1";
-var sameOrigin=sessionStorage.getItem(${JSON.stringify(INTERNAL_ORIGIN_KEY)})==="1";
-if(!sameOrigin&&document.referrer){try{sameOrigin=new URL(document.referrer).origin===window.location.origin;}catch(e){}}
-if(hasHome){p.delete("home");var qs=p.toString();window.history.replaceState(null,"",window.location.pathname+(qs?"?"+qs:"")+window.location.hash);}
-sessionStorage.setItem(${JSON.stringify(HOME_VISITED_KEY)},"1");
-sessionStorage.setItem(${JSON.stringify(INTERNAL_ORIGIN_KEY)},"1");
-if(loggedIn&&!hasHome&&!hasHash&&!visited&&!sameOrigin){
-document.documentElement.style.visibility="hidden";
-window.location.replace(li==="1"?"/browse?loggedin=1":"/browse");
+async function CategoriesSection() {
+  const startingPrices = await fetchCategoryStartingPrices();
+  return <BrowseCategories startingPrices={startingPrices} />;
 }
-}catch(e){}})();`;
+
+async function NearbyItemsSection() {
+  const [{ items, source }, user] = await Promise.all([
+    fetchItems({ limit: 24 }),
+    getCurrentUser(),
+  ]);
+  const savedIds = user ? await getSavedItemIds(user.id) : [];
+
+  return (
+    <AvailableNearYou
+      items={items}
+      initialSavedIds={savedIds}
+      source={source}
+    />
+  );
+}
+
+function NearbySkeleton() {
+  return (
+    <section
+      id="near-you"
+      className="relative z-10 w-full scroll-mt-24 bg-[#111111] px-5 py-9 sm:px-8 md:py-14"
+    >
+      <div className="mx-auto max-w-[1440px]">
+        <div className="h-10 w-64 animate-pulse rounded-xl bg-white/10" />
+        <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="aspect-[4/5] w-full animate-pulse rounded-[24px] bg-white/[0.06]"
+            />
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
 
 export default function Home() {
   return (
@@ -46,8 +64,12 @@ export default function Home() {
       </Suspense>
       <HeroBackground />
       <HeroSection />
-      <BrowseCategories />
-      <AvailableNearYou />
+      <Suspense fallback={<BrowseCategories />}>
+        <CategoriesSection />
+      </Suspense>
+      <Suspense fallback={<NearbySkeleton />}>
+        <NearbyItemsSection />
+      </Suspense>
       <HowItWorks />
       <TrustAndSafety />
       <ListYourItemBanner />

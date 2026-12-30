@@ -1,120 +1,168 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import Image from "next/image";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import {
-  BROWSE_ITEMS,
-  CATEGORY_LABEL_BY_SLUG,
-  formatDistance,
-  getTodayIsoDate,
-  isAvailableForRange,
-  type BrowseItem,
-} from "@/data/items";
-import {
-  buildLoginHref,
-  getCustomListedItem,
-  getLastBrowseUrl,
-  useAuth,
-} from "@/lib/auth";
+import { useRouter } from "next/navigation";
+import { calculateRentalDays, formatINR, formatShortDate } from "@/lib/format";
+import type { ItemCardDTO, ReviewRecord } from "@/lib/types";
 
 interface ItemDetailClientProps {
-  itemId: string;
-  initialItem: BrowseItem | null;
+  item: ItemCardDTO;
+  reviews: ReviewRecord[];
+  source: "supabase" | "fallback";
+  currentUserId: string | null;
+  initialLiked: boolean;
+}
+
+function getTodayISO(offsetDays = 0): string {
+  const date = new Date();
+  date.setDate(date.getDate() + offsetDays);
+  return date.toISOString().slice(0, 10);
 }
 
 export function ItemDetailClient({
-  itemId,
-  initialItem,
+  item,
+  reviews,
+  source,
+  currentUserId,
+  initialLiked,
 }: ItemDetailClientProps) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const { isLoggedIn } = useAuth();
+  const isOwner = Boolean(currentUserId && item.ownerId === currentUserId);
 
-  const [backHref, setBackHref] = useState("/browse");
-  const [customItem, setCustomItem] = useState<BrowseItem | null>(null);
-  const [requested, setRequested] = useState(false);
+  const [startDate, setStartDate] = useState(getTodayISO(1));
+  const [endDate, setEndDate] = useState(getTodayISO(2));
+  const [message, setMessage] = useState("");
+  const [liked, setLiked] = useState(initialLiked);
+  const [submitting, setSubmitting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    kind: "error" | "success";
+    text: string;
+  } | null>(null);
 
-  const isPublished = searchParams.get("published") === "1";
-
-  useEffect(() => {
-    const savedUrl = getLastBrowseUrl();
-    requestAnimationFrame(() => {
-      setBackHref(savedUrl);
-      if (!initialItem) {
-        const listed = getCustomListedItem(itemId);
-        if (listed) setCustomItem(listed);
-      }
-    });
-  }, [initialItem, itemId]);
-
-  const item = initialItem ?? customItem;
-
-  if (!item) {
-    return (
-      <section className="mx-auto w-full max-w-[1440px] px-8 pt-28 pb-14 md:pt-32 md:pb-16">
-        <Link
-          href={backHref}
-          className="inline-flex items-center gap-2 rounded-md py-1 text-[13.5px] font-medium text-[#5c5d63] transition-colors hover:text-[#111111] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111111]"
-        >
-          <svg
-            aria-hidden="true"
-            width="15"
-            height="15"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M19 12H5" />
-            <path d="m12 19-7-7 7-7" />
-          </svg>
-          <span>Back to browse</span>
-        </Link>
-
-        <div className="mt-8 rounded-[24px] border border-black/10 bg-white p-10 text-center">
-          <h1 className="font-[family-name:var(--font-bricolage)] text-[28px] font-extrabold tracking-[-0.03em] text-[#141416] sm:text-[34px]">
-            Listing not found<span className="text-[#e81e1e]">.</span>
-          </h1>
-          <p className="mt-2 text-[14.5px] text-[#5c5d63]">
-            This item may have been removed or is not available right now.
-          </p>
-          <Link
-            href={backHref}
-            className="mt-6 inline-flex h-11 items-center justify-center rounded-[14px] bg-[#111111] px-6 text-[14px] font-medium text-white transition-colors hover:bg-[#2a2a2a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111111]"
-          >
-            Back to browse
-          </Link>
-        </div>
-      </section>
-    );
-  }
-
-  const availableToday = isAvailableForRange(
-    item,
-    getTodayIsoDate(),
-    getTodayIsoDate()
+  const days = useMemo(
+    () => Math.max(0, calculateRentalDays(startDate, endDate)),
+    [startDate, endDate]
   );
+  const rentalTotal = days * item.pricePerDay;
 
-  const handleRequestClick = () => {
-    if (!isLoggedIn) {
-      router.push(buildLoginHref(`/items/${item.id}`));
+  const handleToggleSave = async () => {
+    const optimistic = !liked;
+    setLiked(optimistic);
+    try {
+      const res = await fetch("/api/saved", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ itemId: item.id }),
+      });
+      if (res.status === 401) {
+        setLiked(!optimistic);
+        router.push(`/login?next=${encodeURIComponent(`/items/${item.slug || item.id}`)}`);
+        return;
+      }
+      const data = await res.json();
+      if (!res.ok) {
+        setLiked(!optimistic);
+        setFeedback({
+          kind: "error",
+          text: data.error || "Could not update saved items.",
+        });
+        return;
+      }
+      setLiked(Boolean(data.saved));
+    } catch {
+      setLiked(!optimistic);
+    }
+  };
+
+  const handleRequestSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+
+    if (!currentUserId) {
+      router.push(
+        `/login?next=${encodeURIComponent(`/items/${item.slug || item.id}`)}`
+      );
       return;
     }
-    setRequested((prev) => !prev);
+
+    if (source === "fallback") {
+      setFeedback({
+        kind: "error",
+        text: "Run supabase/migrations/0001_initial_schema.sql and supabase/seed.sql in Supabase first to enable live bookings.",
+      });
+      return;
+    }
+
+    if (days < 1) {
+      setFeedback({
+        kind: "error",
+        text: "Return date must be on or after the pickup date.",
+      });
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          item_id: item.id,
+          start_date: startDate,
+          end_date: endDate,
+          message: message.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({
+          kind: "error",
+          text: data.error || "Could not send request.",
+        });
+        return;
+      }
+
+      setFeedback({
+        kind: "success",
+        text: `Request sent! Booking code: ${data.request.booking_code}. View it in your Dashboard.`,
+      });
+      setMessage("");
+    } catch {
+      setFeedback({ kind: "error", text: "Network error. Please try again." });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!confirm("Delete this listing permanently?")) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/items/${item.id}`, { method: "DELETE" });
+      if (res.ok) {
+        router.push("/dashboard?tab=listings");
+        router.refresh();
+      } else {
+        const data = await res.json();
+        setFeedback({
+          kind: "error",
+          text: data.error || "Could not delete listing.",
+        });
+      }
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
-    <section className="mx-auto w-full max-w-[1440px] px-8 pt-28 pb-14 md:pt-32 md:pb-16">
+    <div className="mx-auto max-w-[1280px]">
       <Link
-        href={backHref}
-        className="inline-flex items-center gap-2 rounded-md py-1 text-[13.5px] font-medium tracking-[-0.01em] text-[#5c5d63] transition-colors hover:text-[#111111] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111111]"
+        href="/items"
+        className="inline-flex items-center gap-2 text-[13.5px] font-medium text-[#5c5d63] transition-colors hover:text-[#141416]"
       >
         <svg
-          aria-hidden="true"
           width="15"
           height="15"
           viewBox="0 0 24 24"
@@ -123,6 +171,7 @@ export function ItemDetailClient({
           strokeWidth="2"
           strokeLinecap="round"
           strokeLinejoin="round"
+          aria-hidden="true"
         >
           <path d="M19 12H5" />
           <path d="m12 19-7-7 7-7" />
@@ -130,178 +179,322 @@ export function ItemDetailClient({
         <span>Back to browse</span>
       </Link>
 
-      {/* Post-publish banner when redirected from /list */}
-      {isPublished && (
-        <div
-          role="status"
-          className="mt-5 flex flex-col gap-4 rounded-[20px] border border-[#e81e1e]/35 bg-white p-5 sm:flex-row sm:items-center sm:justify-between"
-        >
-          <div className="flex items-center gap-3">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#e81e1e] text-white">
-              <svg
-                aria-hidden="true"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M20 6 9 17l-5-5" />
-              </svg>
-            </span>
-            <div>
-              <p className="text-[15px] font-semibold text-[#141416]">
-                Your item is live
-              </p>
-              <p className="text-[13px] text-[#5c5d63]">
-                Neighbours nearby can now discover and request it.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Link
-              href="/list"
-              className="inline-flex h-10 items-center justify-center rounded-[12px] bg-[#111111] px-4 text-[13px] font-medium text-white transition-colors hover:bg-[#2a2a2a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111111]"
-            >
-              List another
-            </Link>
-            <Link
-              href={backHref}
-              className="inline-flex h-10 items-center justify-center rounded-[12px] border border-black/15 bg-white px-4 text-[13px] font-medium text-[#141416] transition-colors hover:border-black/30 hover:bg-[#f4f4f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111111]"
-            >
-              Back to browse
-            </Link>
-          </div>
-        </div>
-      )}
-
-      {/* Main 2-column Item Detail Layout */}
-      <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-12">
-        {/* Left: 4:5 Real Photo */}
-        <div className="lg:col-span-5">
-          <div className="relative aspect-[4/5] w-full overflow-hidden rounded-[24px] border border-black/10 bg-[#ececef]">
-            <Image
-              src={item.photo}
+      <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-10">
+        {/* Left: Photo + Details + Reviews */}
+        <div className="lg:col-span-7">
+          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[24px] border border-black/10 bg-[#1c1c20] sm:aspect-[16/11]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={item.image}
               alt={item.alt}
-              fill
-              priority
-              sizes="(max-width: 1023px) 100vw, 40vw"
-              className="object-cover"
+              className="h-full w-full object-cover"
             />
+            <div className="absolute inset-x-0 top-0 flex items-center justify-between p-4">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/50 px-3 py-1 text-[12px] font-medium text-white backdrop-blur-md">
+                {item.category} · {item.condition}
+              </span>
+              <button
+                type="button"
+                onClick={handleToggleSave}
+                aria-label={liked ? "Remove from saved" : "Save item"}
+                aria-pressed={liked}
+                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/50 text-white backdrop-blur-md transition-colors hover:bg-black/70"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill={liked ? "#e81e1e" : "none"}
+                  stroke={liked ? "#e81e1e" : "currentColor"}
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-6 rounded-[24px] border border-black/10 bg-white p-6 sm:p-7">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h1 className="font-[family-name:var(--font-bricolage)] text-[28px] font-extrabold leading-[1.08] tracking-[-0.035em] text-[#141416] sm:text-[36px]">
+                  {item.name}
+                </h1>
+                <p className="mt-2 flex flex-wrap items-center gap-2 text-[13.5px] text-[#5c5d63]">
+                  <span>{item.locationLabel}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{item.distance} away</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1 font-medium text-[#141416]">
+                    <svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="#e81e1e"
+                      aria-hidden="true"
+                    >
+                      <path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                    </svg>
+                    {item.rating.toFixed(1)}
+                    <span className="text-[#76787e]">
+                      ({item.ratingCount})
+                    </span>
+                  </span>
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2.5 rounded-2xl border border-black/[0.08] bg-[#FAFAFA] px-3.5 py-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#111111] text-[13px] font-bold text-white">
+                  {item.ownerFirstName.charAt(0).toUpperCase()}
+                </span>
+                <div>
+                  <div className="text-[13px] font-semibold text-[#141416]">
+                    {item.ownerFirstName}
+                  </div>
+                  <div className="text-[11px] font-medium text-[#156f42]">
+                    Verified neighbour
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-6 border-t border-black/[0.08] pt-5">
+              <h2 className="text-[13px] font-semibold uppercase tracking-[0.06em] text-[#76787e]">
+                About this item
+              </h2>
+              <p className="mt-2 text-[14.5px] leading-[1.6] text-[#3a3b40]">
+                {item.description ||
+                  `${item.name} available to borrow from ${item.ownerFirstName}.`}
+              </p>
+            </div>
+
+            {item.rules && (
+              <div className="mt-5 rounded-2xl border border-black/[0.07] bg-[#FAFAFA] p-4">
+                <h3 className="text-[12.5px] font-semibold uppercase tracking-[0.06em] text-[#76787e]">
+                  Owner rules
+                </h3>
+                <p className="mt-1 text-[13.5px] leading-[1.5] text-[#4b4c52]">
+                  {item.rules}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Reviews */}
+          <div className="mt-6 rounded-[24px] border border-black/10 bg-white p-6 sm:p-7">
+            <h2 className="font-[family-name:var(--font-bricolage)] text-[22px] font-bold tracking-[-0.03em] text-[#141416]">
+              Reviews ({reviews.length})
+            </h2>
+            {reviews.length === 0 ? (
+              <p className="mt-3 text-[13.5px] text-[#66686e]">
+                No written reviews yet. Completed rentals let both sides leave a
+                two-way rating.
+              </p>
+            ) : (
+              <div className="mt-4 space-y-3">
+                {reviews.map((review) => (
+                  <div
+                    key={review.id}
+                    className="rounded-2xl border border-black/[0.07] bg-[#FAFAFA] p-4"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[13.5px] font-semibold text-[#141416]">
+                        {review.reviewer?.first_name || "Neighbour"}
+                      </span>
+                      <span className="text-[12px] font-semibold text-[#e81e1e]">
+                        {"★".repeat(review.rating)}
+                        {"☆".repeat(Math.max(0, 5 - review.rating))}
+                      </span>
+                    </div>
+                    {review.comment && (
+                      <p className="mt-1.5 text-[13.5px] text-[#4b4c52]">
+                        {review.comment}
+                      </p>
+                    )}
+                    <span className="mt-1.5 block text-[11px] text-[#8c8e95]">
+                      {formatShortDate(review.created_at)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Right: Metadata, Deposit & Request CTA */}
-        <div className="flex flex-col justify-between rounded-[24px] border border-black/10 bg-white p-6 sm:p-8 lg:col-span-7">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full border border-black/12 bg-[#FAFAFA] px-3 py-1 text-[12px] font-medium text-[#4b4c52]">
-                {CATEGORY_LABEL_BY_SLUG[item.category]}
-              </span>
-              <span className="rounded-full border border-black/12 bg-[#FAFAFA] px-3 py-1 text-[12px] font-medium text-[#4b4c52]">
-                {item.condition}
-              </span>
-              <span className="rounded-full border border-black/12 bg-[#FAFAFA] px-3 py-1 text-[12px] font-medium text-[#4b4c52]">
-                {formatDistance(item.distance)} away
-              </span>
-            </div>
-
-            <h1 className="mt-4 font-[family-name:var(--font-bricolage)] text-[30px] font-extrabold leading-[1.08] tracking-[-0.04em] text-[#141416] sm:text-[40px]">
-              {item.title}
-              <span className="text-[#e81e1e]">.</span>
-            </h1>
-
-            <div className="mt-3 flex flex-wrap items-center gap-4 text-[14px] text-[#5c5d63]">
-              <span>
-                Listed by{" "}
-                <strong className="font-semibold text-[#141416]">
-                  {item.owner}
-                </strong>
-              </span>
-              <span className="inline-flex items-center gap-1 font-medium text-[#141416]">
-                <svg
-                  aria-hidden="true"
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="#e81e1e"
-                >
-                  <path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-                </svg>
-                {item.rating.toFixed(1)} rating
-              </span>
-            </div>
-
-            <div className="mt-7 grid grid-cols-2 gap-4 rounded-[18px] border border-black/[0.08] bg-[#FAFAFA] p-5">
+        {/* Right: Sticky Booking Request Card */}
+        <div className="lg:col-span-5">
+          <div className="sticky top-28 rounded-[24px] border border-black/10 bg-white p-6 shadow-sm sm:p-7">
+            <div className="flex items-end justify-between border-b border-black/[0.08] pb-5">
               <div>
-                <span className="block text-[12px] font-medium text-[#6b6d75]">
-                  Daily rate
-                </span>
-                <span className="mt-1 block text-[26px] font-bold tracking-[-0.02em] text-[#141416]">
-                  ₹{item.price}
-                  <span className="text-[14px] font-normal text-[#5c5d63]">
-                    /day
+                <div className="font-[family-name:var(--font-bricolage)] text-[34px] font-extrabold leading-none tracking-[-0.03em] text-[#141416]">
+                  {formatINR(item.pricePerDay)}
+                  <span className="ml-1 font-sans text-[14px] font-normal text-[#66686e]">
+                    / day
                   </span>
-                </span>
+                </div>
+                <p className="mt-1.5 text-[13px] text-[#5c5d63]">
+                  Refundable deposit: <strong>{formatINR(item.deposit)}</strong>
+                </p>
               </div>
-              <div>
-                <span className="block text-[12px] font-medium text-[#6b6d75]">
-                  Refundable deposit
-                </span>
-                <span className="mt-1 block text-[26px] font-bold tracking-[-0.02em] text-[#141416]">
-                  ₹{item.deposit.toLocaleString("en-IN")}
-                </span>
-              </div>
+              <span
+                className={`rounded-full px-3 py-1 text-[11.5px] font-semibold ${
+                  item.isAvailable
+                    ? "bg-[#E8F8F0] text-[#156f42]"
+                    : "bg-[#FFF0F0] text-[#b91c1c]"
+                }`}
+              >
+                {item.isAvailable ? "Available" : "Unavailable"}
+              </span>
             </div>
 
-            <div className="mt-6 space-y-2.5 text-[14px] text-[#5c5d63]">
-              <p>
-                <strong className="font-medium text-[#141416]">
-                  Availability:
-                </strong>{" "}
-                {availableToday
-                  ? "Available for pickup today"
-                  : "Available for upcoming dates"}
-              </p>
-              <p>
-                <strong className="font-medium text-[#141416]">
-                  Handover safety:
-                </strong>{" "}
-                Deposit agreed upfront and condition recorded in photos at pickup
-                and return.
-              </p>
-            </div>
-          </div>
+            {isOwner ? (
+              <div className="mt-6 space-y-3">
+                <p className="rounded-xl border border-black/10 bg-[#FAFAFA] px-4 py-3 text-[13.5px] text-[#4b4c52]">
+                  This is your listing. Manage incoming requests and handover
+                  photos from your dashboard.
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <Link
+                    href={`/list?edit=${encodeURIComponent(item.id)}`}
+                    className="flex h-11 items-center justify-center rounded-[14px] bg-[#111111] text-[13.5px] font-medium text-white transition-colors hover:bg-[#2a2a2a]"
+                  >
+                    Edit listing
+                  </Link>
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={handleDelete}
+                    className="flex h-11 cursor-pointer items-center justify-center rounded-[14px] border border-[#e81e1e]/30 bg-[#FFF5F5] text-[13.5px] font-medium text-[#b91c1c] transition-colors hover:bg-[#FFE5E5] disabled:opacity-60"
+                  >
+                    {deleting ? "Deleting…" : "Delete"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleRequestSubmit} className="mt-6 space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="req-start"
+                      className="block text-[12px] font-semibold uppercase tracking-[0.05em] text-[#76787e]"
+                    >
+                      Pickup
+                    </label>
+                    <input
+                      id="req-start"
+                      type="date"
+                      min={getTodayISO(0)}
+                      value={startDate}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setStartDate(val);
+                        if (endDate < val) setEndDate(val);
+                      }}
+                      className="mt-1.5 h-11 w-full rounded-[12px] border border-black/15 bg-white px-3 text-[13.5px] text-[#141416] focus:border-[#111111] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="req-end"
+                      className="block text-[12px] font-semibold uppercase tracking-[0.05em] text-[#76787e]"
+                    >
+                      Return
+                    </label>
+                    <input
+                      id="req-end"
+                      type="date"
+                      min={startDate}
+                      value={endDate}
+                      onChange={(e) => setEndDate(e.target.value)}
+                      className="mt-1.5 h-11 w-full rounded-[12px] border border-black/15 bg-white px-3 text-[13.5px] text-[#141416] focus:border-[#111111] focus:outline-none"
+                    />
+                  </div>
+                </div>
 
-          <div className="mt-8 flex flex-col gap-3 border-t border-black/[0.08] pt-6 sm:flex-row sm:items-center">
-            <button
-              type="button"
-              onClick={handleRequestClick}
-              className={`inline-flex h-12 flex-1 cursor-pointer items-center justify-center rounded-[14px] px-6 text-[15px] font-medium tracking-[-0.01em] text-white transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111111] ${
-                requested
-                  ? "bg-[#e81e1e] hover:bg-[#b3261e]"
-                  : "bg-[#111111] hover:bg-[#2a2a2a]"
-              }`}
-            >
-              {requested ? "Request sent" : "Request"}
-            </button>
-            <Link
-              href={backHref}
-              className="inline-flex h-12 items-center justify-center rounded-[14px] border border-black/15 bg-white px-6 text-[14.5px] font-medium text-[#141416] transition-colors duration-150 hover:border-black/30 hover:bg-[#f4f4f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111111]"
-            >
-              Back to browse
-            </Link>
+                <div>
+                  <label
+                    htmlFor="req-message"
+                    className="block text-[12px] font-semibold uppercase tracking-[0.05em] text-[#76787e]"
+                  >
+                    Message to {item.ownerFirstName} (optional)
+                  </label>
+                  <textarea
+                    id="req-message"
+                    rows={3}
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    placeholder="Share your pickup time or what you'll use it for…"
+                    className="mt-1.5 w-full rounded-[12px] border border-black/15 bg-white px-3.5 py-2.5 text-[13.5px] text-[#141416] placeholder:text-[#8c8e95] focus:border-[#111111] focus:outline-none"
+                  />
+                </div>
+
+                {/* Price Breakdown */}
+                <div className="space-y-2 rounded-2xl border border-black/[0.08] bg-[#FAFAFA] p-4 text-[13.5px]">
+                  <div className="flex justify-between text-[#4b4c52]">
+                    <span>
+                      {formatINR(item.pricePerDay)} × {days}{" "}
+                      {days === 1 ? "day" : "days"}
+                    </span>
+                    <span className="font-medium text-[#141416]">
+                      {formatINR(rentalTotal)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[#4b4c52]">
+                    <span>Refundable deposit (agreed upfront)</span>
+                    <span className="font-medium text-[#141416]">
+                      {formatINR(item.deposit)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between border-t border-black/10 pt-2 text-[14.5px] font-bold text-[#141416]">
+                    <span>Total handover</span>
+                    <span>{formatINR(rentalTotal + item.deposit)}</span>
+                  </div>
+                </div>
+
+                {feedback && (
+                  <p
+                    role="status"
+                    className={`rounded-[12px] border px-3.5 py-2.5 text-[12.5px] ${
+                      feedback.kind === "error"
+                        ? "border-[#e81e1e]/30 bg-[#FFF5F5] text-[#b91c1c]"
+                        : "border-[#156f42]/25 bg-[#E8F8F0] text-[#156f42]"
+                    }`}
+                  >
+                    {feedback.text}{" "}
+                    {feedback.kind === "success" && (
+                      <Link
+                        href="/dashboard"
+                        className="font-semibold underline underline-offset-2"
+                      >
+                        Go to dashboard
+                      </Link>
+                    )}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={submitting || !item.isAvailable}
+                  className="flex h-12 w-full cursor-pointer items-center justify-center rounded-[14px] bg-[#e81e1e] text-[14.5px] font-semibold text-white transition-colors hover:bg-[#c81818] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {submitting
+                    ? "Sending request…"
+                    : currentUserId
+                      ? "Request to borrow"
+                      : "Log in to request"}
+                </button>
+                <p className="text-center text-[11.5px] text-[#76787e]">
+                  No payment charged online. Pay &amp; take handover photos when
+                  you meet.
+                </p>
+              </form>
+            )}
           </div>
         </div>
       </div>
-    </section>
+    </div>
   );
-}
-
-export function findStaticItem(id: string): BrowseItem | null {
-  return BROWSE_ITEMS.find((entry) => entry.id === id) ?? null;
 }
